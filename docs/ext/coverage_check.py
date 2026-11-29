@@ -47,7 +47,7 @@ def find_internal_python_modules(
   return sorted(modules)
 
 
-def get_public_symbols() -> Sequence[Tuple[str, types.ModuleType]]:
+def get_public_symbols() -> Sequence[tuple[str, types.ModuleType]]:
   names = set()
   for module_name, module in find_internal_python_modules(_module):
     for name in module.__all__:

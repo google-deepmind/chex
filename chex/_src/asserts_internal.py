@@ -57,7 +57,9 @@ TAssertFn = Callable[..., None]
 TJittableAssertFn = Callable[..., pytypes.Array]  # a predicate function
 
 # Matchers.
-TDimMatcher = Optional[Union[int, set[int], type(Ellipsis)]]
+TDimMatcher = Optional[
+    Union[int, set[int], type(Ellipsis)]  # pyrefly: ignore[invalid-annotation]
+]
 TShapeMatcher = Sequence[TDimMatcher]
 
 
@@ -274,6 +276,7 @@ def chex_assertion(
       # In particular, this check fails when `pred` is False and no
       # `checkify.check` calls took place in `jittable_assert_fn`, which would
       # be a bug in the assertion's implementation.
+      # pyrefly: ignore[bad-argument-type]
       checkify.check(pred, "assertion failed!")
     else:
       try:
@@ -317,7 +320,7 @@ def num_devices_available(devtype: str, backend: Optional[str] = None) -> int:
 
 def get_tracers(tree: pytypes.ArrayTree) -> tuple[jax.core.Tracer]:
   """Returns a tuple with tracers from a tree."""
-  return tuple(
+  return tuple(  # pyrefly: ignore[bad-return]
       x for x in jax.tree_util.tree_leaves(tree)
       if isinstance(x, jax.core.Tracer))
 
@@ -462,7 +465,6 @@ def convert_jax_path_to_dm_path(
 ) -> tuple[Union[int, str, Hashable]]:
   """Converts a path from jax.tree_util to one from dm-tree."""
 
-  # pytype:disable=attribute-error
   def _convert_key_fn(key: JaxKeyType) -> Union[int, str, Hashable]:
     if isinstance(key, (str, int)):
       return key  # int | str.
@@ -475,6 +477,6 @@ def convert_jax_path_to_dm_path(
     if isinstance(key, jax.tree_util.GetAttrKey):
       return key.name  # str.
     raise ValueError(f"Jax tree key '{key}' of type '{type(key)}' not valid.")
-  # pytype:enable=attribute-error
 
+  # pyrefly: ignore[bad-return]
   return tuple(_convert_key_fn(key) for key in jax_tree_path)

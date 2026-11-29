@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ==============================================================================
-"""Utilities to hold expected dimension sizes."""
 
+"""Utilities to hold expected dimension sizes."""
+from collections.abc import Collection
 from collections.abc import Sized
 import math
 import re
-from collections.abc import Collection
 from typing import Any, Optional
+from typing import TYPE_CHECKING
 
 
 Shape = tuple[Optional[int], ...]
@@ -130,6 +131,13 @@ class Dimensions:
   """
   # Tell static type checker not to worry about attribute errors.
   _HAS_DYNAMIC_ATTRIBUTES = True
+  if TYPE_CHECKING:
+
+    def __getattr__(self, name: str) -> Any:
+      ...
+
+    def __setattr__(self, name: str, value: Any) -> None:
+      ...
 
   def __init__(self, **dim_sizes) -> None:
     for dim, size in dim_sizes.items():
@@ -143,7 +151,7 @@ class Dimensions:
           f"cannot take product of shape '{key}' = {shape}, "
           'because it contains non-positive sized dimensions'
       )
-    return math.prod(shape)
+    return math.prod(shape)  # pyrefly: ignore[no-matching-overload]
 
   def __getitem__(self, key: str) -> Shape:
     self._validate_key(key)
