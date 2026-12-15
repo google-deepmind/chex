@@ -526,7 +526,8 @@ def assert_equal_shape_suffix(inputs: Sequence[Array], suffix_len: int) -> None:
   Args:
     inputs: A collection of input arrays.
     suffix_len: A number of trailing dimensions to compare; each input's shape
-      will be sliced to ``shape[-suffix_len:]``. Negative values are accepted
+      will be sliced to ``shape[-suffix_len:]`` for nonzero lengths. Zero
+      compares empty suffixes. Negative values are accepted
       and have the conventional Python indexing semantics.
 
   Raises:
@@ -534,6 +535,9 @@ def assert_equal_shape_suffix(inputs: Sequence[Array], suffix_len: int) -> None:
     ValuleError: If ``inputs`` is not a collection of arrays.
   """
   _ai.assert_collection_of_arrays(inputs)
+
+  if suffix_len == 0:
+    return  # An empty suffix matches every shape.
 
   shapes = [array.shape[-suffix_len:] for array in inputs]
   if shapes != [shapes[0]] * len(shapes):
