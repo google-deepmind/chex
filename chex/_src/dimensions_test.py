@@ -57,6 +57,17 @@ class DimensionsTest(parameterized.TestCase):
     with self.assertRaisesRegex(KeyError, r'\*'):
       dims['ab*'] = (7, 11, 13)
 
+  def test_invalid_assignment_avoids_partial_update(self):
+    dims = dimensions.Dimensions(a=2)
+    with self.assertRaises(KeyError):
+      dims['ab*'] = (3, 4, 5)
+    self.assertEqual(dims['a'], (2,))
+    with self.assertRaises(KeyError):
+      _ = dims['b']
+    with self.assertRaises(TypeError):
+      dims['ab'] = (7, 1.5)
+    self.assertEqual(dims['a'], (2,))
+
   def test_get_wildcard(self):
     dims = dimensions.Dimensions(x=23, y=29)
     self.assertEqual(dims['x*y**'], (23, None, 29, None, None))

@@ -194,8 +194,12 @@ class Dimensions:
       raise ValueError(
           f'key string {repr(key)} and shape {tuple(value)} '
           'have different lengths')
+    # Validate the entire shape before changing any existing dimensions.
+    pending = Dimensions()
     for dim, size in zip(key, value):
-      self._setdim(dim, size)
+      pending._setdim(dim, size)
+    for dim, size in pending._asdict().items():
+      setattr(self, dim, size)
 
   def __delitem__(self, key: str) -> None:
     self._validate_key(key)
