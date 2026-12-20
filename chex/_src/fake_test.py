@@ -16,6 +16,8 @@
 
 import dataclasses
 import functools
+import os
+from unittest import mock
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -448,6 +450,48 @@ class OnCallOfTransformedFunctionTest(parameterized.TestCase):
       jax.jit(jnp.sum)(jnp.zeros((10,)))
       jax.jit(jnp.max)(jnp.zeros((10,)))
     self.assertEqual(counter.count, 2)
+
+
+class GetNCpuDevicesFromXlaFlagsTest(parameterized.TestCase):
+
+  @parameterized.named_parameters([
+      ('empty', '', 1),
+      ('single_flag', '--xla_force_host_platform_device_count=4', 4),
+      ('single_dash', '-xla_force_host_platform_device_count=4', 4),
+      ('no_dash', 'xla_force_host_platform_device_count=4', 4),
+      (
+          'preceded_by_other_flag',
+          '--xla_cpu_enable_fast_math=false'
+          ' --xla_force_host_platform_device_count=4',
+          4,
+      ),
+      (
+          'leading_whitespace',
+          '  --xla_force_host_platform_device_count=4',
+          4,
+      ),
+      (
+          'followed_by_other_flag',
+          '--xla_force_host_platform_device_count=4'
+          ' --xla_cpu_enable_fast_math=false',
+          4,
+      ),
+      (
+          'repeated_flag_uses_last',
+          '--xla_force_host_platform_device_count=2'
+          ' --xla_force_host_platform_device_count=8',
+          8,
+      ),
+      ('empty_value', '--xla_force_host_platform_device_count=', 1),
+      (
+          'substring_of_other_flag',
+          '--other_xla_force_host_platform_device_count=8',
+          1,
+      ),
+  ])
+  def test_get_n_cpu_devices_from_xla_flags(self, xla_flags, expected):
+    with mock.patch.dict(os.environ, {'XLA_FLAGS': xla_flags}):
+      self.assertEqual(fake.get_n_cpu_devices_from_xla_flags(), expected)
 
 
 if __name__ == '__main__':
