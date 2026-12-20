@@ -39,16 +39,19 @@ flags.DEFINE_bool('chex_assert_multiple_cpu_devices', False,
                   'Whether to fail if a number of CPU devices is less than 2.')
 
 _xla_device_count_flag_regexp = (
-    r'[-]{0,2}xla_force_host_platform_device_count=(\d+)?(\s|$)')
+    r'(?<!\S)[-]{0,2}xla_force_host_platform_device_count=(\d+)?(?=\s|$)')
 
 
 def get_n_cpu_devices_from_xla_flags() -> int:
   """Parses number of CPUs from the XLA environment flags."""
-  m = re.match(_xla_device_count_flag_regexp, os.getenv('XLA_FLAGS', ''))
+  matches = list(
+      re.finditer(_xla_device_count_flag_regexp, os.getenv('XLA_FLAGS', ''))
+  )
 
   # At least one CPU device must be available.
-  n_devices = int(m.group(1)) if m else 1
-  return n_devices
+  if matches and matches[-1].group(1):
+    return int(matches[-1].group(1))
+  return 1
 
 
 def set_n_cpu_devices(n: Optional[int] = None) -> None:
