@@ -854,9 +854,20 @@ def assert_type(
       if not jnp.issubdtype(dtype, jnp.integer):
         errors.append((idx, dtype, expected))
     else:
-      expected = np.dtype(expected)
-      if dtype != expected:
-        errors.append((idx, dtype, expected))
+      try:
+        expected_dtype = np.dtype(expected)
+      except TypeError:
+        # Abstract dtype classes such as np.signedinteger cannot be converted to
+        # a concrete dtype, so check them with a subtype test instead.
+        if not (
+            isinstance(expected, type)
+            and issubclass(expected, np.generic)
+            and jnp.issubdtype(dtype, expected)
+        ):
+          errors.append((idx, dtype, expected))
+      else:
+        if dtype != expected_dtype:
+          errors.append((idx, dtype, expected))
 
   if errors:
     msg = "; ".join(

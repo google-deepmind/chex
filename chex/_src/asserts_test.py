@@ -711,6 +711,19 @@ class TypeAssertTest(parameterized.TestCase):
     array = self.variant(emplace)(array, dtype)
     asserts.assert_type(array, expected_type)
 
+  def test_type_abstract_dtypes(self):
+    asserts.assert_type(jnp.ones(1, dtype=np.int32), np.signedinteger)
+    asserts.assert_type(jnp.ones(1, dtype=np.uint32), np.unsignedinteger)
+    asserts.assert_type(jnp.ones(1, dtype=np.complex64), np.complexfloating)
+    asserts.assert_type(jnp.ones(1, dtype=np.int32), np.int32)
+    asserts.assert_type(jnp.ones(1, dtype=np.float32), np.floating)
+    with self.assertRaisesRegex(
+        AssertionError, _get_err_regex('input .+ has type .+ but expected .+')):
+      asserts.assert_type(jnp.ones(1, dtype=np.uint32), np.signedinteger)
+    with self.assertRaisesRegex(
+        AssertionError, _get_err_regex('input .+ has type .+ but expected .+')):
+      asserts.assert_type(jnp.ones(1, dtype=np.float32), np.signedinteger)
+
   def test_type_should_fail_mixed(self):
     a_float = 1.
     an_int = 2
