@@ -420,6 +420,12 @@ class EqualShapeAssertTest(parameterized.TestCase):
     arrays = [np.zeros((2, 3)), np.zeros((4, 3))]
     asserts.assert_equal_shape_suffix(arrays, suffix_len=-1)
 
+  def test_negative_suffix_drops_leading_dimensions(self):
+    arrays = [np.zeros((2, 3, 4)), np.zeros((5, 6, 4))]
+    asserts.assert_equal_shape_suffix(arrays, suffix_len=1)
+    with self.assertRaisesRegex(AssertionError, 'different shape suffixes'):
+      asserts.assert_equal_shape_suffix(arrays, suffix_len=-1)
+
   @parameterized.named_parameters(
       ('first_dim', [[2, 3], [2, 4], [2, 5]], 0),
       ('last_dim', [[3, 5, 7], [2, 7], [4, 7]], -1),  # Note different ranks.
