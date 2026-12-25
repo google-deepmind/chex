@@ -106,7 +106,9 @@ def dataclass(
   """JAX-friendly wrapper for :py:func:`dataclasses.dataclass`.
 
   This wrapper class registers new dataclasses with JAX so that tree utils
-  operate correctly. Additionally a replace method is provided making it easy
+  operate correctly. During pytree reconstruction, __post_init__ is skipped
+  for dataclasses with InitVar fields, because their initialization-only values
+  are not retained. Additionally a replace method is provided making it easy
   to operate on the class when made immutable (frozen=True).
 
   Args:
@@ -266,8 +268,11 @@ def _dataclass_unflatten(dcls, keys, values):
   for field in dcls.__dataclass_fields__.values():
     if field.name in attribute_dict:  # Filter pseudo-fields.
       object.__setattr__(dcls_object, field.name, attribute_dict[field.name])
-  # Need to manual call post_init here as we have avoided calling __init__
-  if getattr(dcls_object, "__post_init__", None):
+  has_initvars = any(
+      field._field_type.name == "_FIELD_INITVAR"
+      for field in dcls.__dataclass_fields__.values()
+  )
+  if not has_initvars and getattr(dcls_object, "__post_init__", None):
     dcls_object.__post_init__()
   return dcls_object
 

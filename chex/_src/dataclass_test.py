@@ -719,6 +719,39 @@ class DataclassesTest(parameterized.TestCase):
     obj2 = jax.tree_util.tree_unflatten(treedef, leaves)
     self.assertSequenceEqual(dataclasses.fields(obj2), dataclasses.fields(obj))
 
+  @parameterized.product(frozen=[False, True], mappable=[False, True])
+  def test_flatten_with_initvar(self, frozen, mappable):
+    @chex_dataclass(frozen=frozen, mappable_dataclass=mappable)
+    class Item:
+      x: int
+      factor: dataclasses.InitVar[int] = 10
+      total: int = dataclasses.field(init=False)
+
+      def __post_init__(self, factor):
+        object.__setattr__(self, 'total', self.x * factor)
+
+    for item in (Item(x=2), Item(x=2, factor=3)):
+      leaves, treedef = jax.tree_util.tree_flatten(item)
+      self.assertEqual(treedef.unflatten(leaves), item)
+      self.assertEqual(jax.tree_util.tree_map(lambda x: x, item), item)
+      mapped = jax.tree_util.tree_map(lambda x: x + 1, item)
+      self.assertEqual(mapped.x, item.x + 1)
+      self.assertEqual(mapped.total, item.total + 1)
+
+  def test_flatten_with_required_initvar(self):
+    @chex_dataclass
+    class Item:
+      x: int
+      factor: dataclasses.InitVar[int]
+      total: int = dataclasses.field(init=False)
+
+      def __post_init__(self, factor):
+        self.total = self.x * factor
+
+    item = Item(x=2, factor=3)
+    item = cloudpickle.loads(cloudpickle.dumps(item))
+    self.assertEqual(jax.tree_util.tree_map(lambda x: x, item), item)
+
   def test_flatten_respects_post_init(self):
     obj = PostInitDataclass(a=1)  # pyrefly: ignore[bad-argument-type]
     with self.assertRaises(ValueError):
