@@ -719,6 +719,22 @@ class DataclassesTest(parameterized.TestCase):
     obj2 = jax.tree_util.tree_unflatten(treedef, leaves)
     self.assertSequenceEqual(dataclasses.fields(obj2), dataclasses.fields(obj))
 
+  @parameterized.parameters(3, None)
+  def test_unflatten_with_initvar(self, factor):
+    @chex_dataclass
+    class Item:
+      x: int
+      scale: dataclasses.InitVar[int] = 10
+      total: int = dataclasses.field(init=False)
+
+      def __post_init__(self, scale):
+        self.total = self.x * scale
+
+    item = Item(x=2) if factor is None else Item(x=2, scale=factor)
+    result = jax.tree_util.tree_map(lambda x: x, item)
+    self.assertEqual(result.total, 20 if factor is None else 2 * factor)
+    self.assertNotIn('scale', vars(result))
+
   def test_flatten_respects_post_init(self):
     obj = PostInitDataclass(a=1)  # pyrefly: ignore[bad-argument-type]
     with self.assertRaises(ValueError):
