@@ -266,8 +266,12 @@ def _dataclass_unflatten(dcls, keys, values):
   for field in dcls.__dataclass_fields__.values():
     if field.name in attribute_dict:  # Filter pseudo-fields.
       object.__setattr__(dcls_object, field.name, attribute_dict[field.name])
-  # Need to manual call post_init here as we have avoided calling __init__
-  if getattr(dcls_object, "__post_init__", None):
+  # InitVars are constructor inputs, not leaves. Replaying __post_init__
+  # with defaults would overwrite restored fields computed from other inputs.
+  if getattr(dcls_object, "__post_init__", None) and not any(
+      field._field_type is dataclasses._FIELD_INITVAR  # pylint: disable=protected-access
+      for field in dcls.__dataclass_fields__.values()
+  ):
     dcls_object.__post_init__()
   return dcls_object
 
