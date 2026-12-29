@@ -22,7 +22,6 @@ See https://www.martinfowler.com/articles/mocksArentStubs.html
 
 import contextlib
 import functools
-import inspect
 import os
 import re
 from typing import Any, Callable, Iterable, Optional, Union
@@ -82,12 +81,6 @@ def set_n_cpu_devices(n: Optional[int] = None) -> None:
       [f'--xla_force_host_platform_device_count={n}'] + xla_flags.split())
 
 
-def convert_to_varargs(sig, *args, **kwargs):
-  """Converts varargs+kwargs function arguments into varargs only."""
-  bound_args = sig.bind(*args, **kwargs)
-  return bound_args.args
-
-
 def _ignore_axis_index_groups(fn):
   """Wrapper that forces axis_index_groups to be None.
 
@@ -133,30 +126,36 @@ def _fake_pmap(fn,
 
   if isinstance(static_broadcasted_argnums, int):
     static_broadcasted_argnums = (static_broadcasted_argnums,)
+  else:
+    static_broadcasted_argnums = tuple(static_broadcasted_argnums)
   if static_broadcasted_argnums and isinstance(in_axes, dict):
     raise NotImplementedError(
         'static_broadcasted_argnums with dict in_axes not supported.')
 
-  fn_signature = inspect.signature(
-      fn,
-      # Disable 'follow wrapped' because we want the exact signature of fn,
-      # not the signature of any function it might wrap.
-      follow_wrapped=False)
-
   @functools.wraps(fn)
   def wrapped_fn(*args, **kwargs):
-    # Convert kwargs to varargs
-    # This is a workaround for vmapped functions not working with kwargs
-    call_args = convert_to_varargs(fn_signature, *args, **kwargs)
+    # Forward positional and keyword arguments directly so jax.vmap matches
+    # jax.pmap: in_axes and static_broadcasted_argnums apply to positional
+    # arguments only, and keyword arguments are mapped along axis 0.
+    call_args = args
+    call_kwargs = kwargs
 
     if static_broadcasted_argnums:
+      if max(static_broadcasted_argnums) >= len(call_args):
+        raise ValueError(
+            'pmapped function has'
+            f' static_broadcasted_argnums={static_broadcasted_argnums} but was'
+            f' called with only {len(call_args)} positional'
+            f' argument{"s" if len(call_args) > 1 else ""}. All static'
+            ' broadcasted arguments must be passed positionally.'
+        )
       # Make sure vmap does not try to map over `static_broadcasted_argnums`.
-      if isinstance(in_axes, int):
+      if isinstance(in_axes, int) or in_axes is None:
         vmap_in_axes = [in_axes] * len(call_args)
       else:
         vmap_in_axes = list(in_axes)
       for argnum in static_broadcasted_argnums:
-        vmap_in_axes[argnum] = None  # pyrefly: ignore[unsupported-operation]
+        vmap_in_axes[argnum] = None
 
       # To protect the arguments from `static_broadcasted_argnums`,
       # from turning into tracers (because of vmap), we capture the original
@@ -165,12 +164,12 @@ def _fake_pmap(fn,
 
       # A function passed to vmap, that will simply replace the static args
       # with their original values.
-      def fn_without_statics(*args):
+      def fn_without_statics(*args, **kwargs):
         args_with_original_statics = [
             orig_arg if i in static_broadcasted_argnums else arg
             for i, (arg, orig_arg) in enumerate(zip(args, original_call_args))
         ]
-        return fn(*args_with_original_statics)
+        return fn(*args_with_original_statics, **kwargs)
 
       # Make sure to avoid turning static args into tracers: Some python objects
       # might not survive vmap. Just replace with an unused constant.
@@ -190,10 +189,11 @@ def _fake_pmap(fn,
       vmapped_fn = jax.jit(vmapped_fn)
 
     if fake_parallel_axis:
-      call_args = jax.tree_util.tree_map(
-          lambda x: jnp.expand_dims(x, axis=0), call_args)
+      call_args, call_kwargs = jax.tree_util.tree_map(
+          lambda x: jnp.expand_dims(x, axis=0), (call_args, call_kwargs)
+      )
 
-    output = vmapped_fn(*call_args)
+    output = vmapped_fn(*call_args, **call_kwargs)
 
     if fake_parallel_axis:
       output = jax.tree_util.tree_map(lambda x: jnp.squeeze(x, axis=0), output)
