@@ -220,6 +220,96 @@ class PmapFakeTest(parameterized.TestCase):
 
       asserts.assert_trees_all_close(foo(x=inputs, y=inputs), expected)
 
+  def test_fake_pmap_keyword_only_and_var_kwargs(self):
+    num_devices = len(jax.devices())
+    x = jnp.arange(num_devices * 2).reshape((num_devices, 2))
+    y = jnp.arange(10, 10 + num_devices * 2).reshape((num_devices, 2))
+
+    def kw_only_fn(a, *, b):
+      return (a * 2) + b
+
+    def var_kwargs_fn(a, **kwargs):
+      scale = 3 if kwargs.get('is_training', False) else 1
+      return a + scale * kwargs.get('inputs', 0)
+
+    partial_var_kwargs_fn = functools.partial(var_kwargs_fn, is_training=True)
+
+    def partial_override_base(a, b):
+      return a + b
+
+    partial_override_fn = functools.partial(
+        partial_override_base, b=jnp.array([100, 200])
+    )
+
+    def assert_matches_pmap(fn, args, kwargs, **pmap_kwargs):
+      with fake.fake_pmap(enable_patching=False):
+        expected = jax.pmap(fn, axis_size=num_devices, **pmap_kwargs)(
+            *args, **kwargs
+        )
+      with fake.fake_pmap(enable_patching=True):
+        actual = jax.pmap(fn, axis_size=num_devices, **pmap_kwargs)(
+            *args, **kwargs
+        )
+      with fake.fake_pmap(enable_patching=True, jit_result=True):
+        actual_jitted = jax.pmap(fn, axis_size=num_devices, **pmap_kwargs)(
+            *args, **kwargs
+        )
+      asserts.assert_trees_all_equal(actual, expected)
+      asserts.assert_trees_all_equal(actual_jitted, expected)
+
+    assert_matches_pmap(kw_only_fn, (x,), {'b': y})
+    assert_matches_pmap(var_kwargs_fn, (x,), {'inputs': y})
+    assert_matches_pmap(partial_var_kwargs_fn, (x,), {'inputs': y})
+    assert_matches_pmap(partial_override_fn, (x,), {'b': y})
+    # Keyword arguments stay mapped along axis 0 even when in_axes is non-zero.
+    assert_matches_pmap(partial_override_base, (x.T,), {'b': y}, in_axes=1)
+
+  def test_fake_pmap_kwargs_with_static_broadcasted_argnums(self):
+    num_devices = len(jax.devices())
+    x = jnp.arange(num_devices * 2).reshape((num_devices, 2))
+    y = jnp.arange(10, 10 + num_devices * 2).reshape((num_devices, 2))
+
+    def foo(a, multiplier, *, b):
+      self.assertIsInstance(multiplier, int)
+      return a * multiplier + b
+
+    def bar(multiplier, *, b):
+      self.assertIsInstance(multiplier, int)
+      return multiplier * b
+
+    with fake.fake_pmap(enable_patching=False):
+      expected_foo = jax.pmap(
+          foo, axis_size=num_devices, static_broadcasted_argnums=1
+      )(x, 10, b=y)
+      expected_bar = jax.pmap(
+          bar,
+          axis_size=num_devices,
+          in_axes=None,
+          static_broadcasted_argnums=0,
+      )(10, b=y)
+      with self.assertRaises(ValueError):
+        jax.pmap(foo, axis_size=num_devices, static_broadcasted_argnums=1)(
+            x, multiplier=10, b=y
+        )
+
+    with fake.fake_pmap(enable_patching=True):
+      actual_foo = jax.pmap(
+          foo, axis_size=num_devices, static_broadcasted_argnums=1
+      )(x, 10, b=y)
+      actual_bar = jax.pmap(
+          bar,
+          axis_size=num_devices,
+          in_axes=None,
+          static_broadcasted_argnums=0,
+      )(10, b=y)
+      with self.assertRaises(ValueError):
+        jax.pmap(foo, axis_size=num_devices, static_broadcasted_argnums=1)(
+            x, multiplier=10, b=y
+        )
+
+    asserts.assert_trees_all_equal(actual_foo, expected_foo)
+    asserts.assert_trees_all_equal(actual_bar, expected_bar)
+
   @parameterized.named_parameters([
       ('fake_nothing', False, 1),
       ('fake_pmap', True, 1),
@@ -429,8 +519,19 @@ class PmapFakeTest(parameterized.TestCase):
       outputs = fake_parallel_axis_fn(inputs)
       asserts.assert_trees_all_close(outputs, 2.0)
 
+      @jax.pmap
+      def fake_parallel_axis_kwargs_fn(x, *, y, **kwargs):
+        asserts.assert_shape([x, y, kwargs['z']], (2, 2))
+        return x + 2.0 * y + 3.0 * kwargs['z']
 
-class _Counter():
+      outputs = fake_parallel_axis_kwargs_fn(
+          inputs, y=inputs * 2.0, z=inputs * 3.0
+      )
+      asserts.assert_shape(outputs, (2, 2))
+      asserts.assert_trees_all_close(outputs, 14.0)
+
+
+class _Counter:
   """Counts how often an instance is called."""
 
   def __init__(self):
